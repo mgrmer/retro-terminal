@@ -4,6 +4,8 @@ import { encodeGif } from "./gif.js";
 const editor = document.querySelector("#editor");
 const message = document.querySelector("#message");
 const statusLine = document.querySelector("#status-line");
+const speed = document.querySelector("#speed");
+const speedValue = document.querySelector("#speed-value");
 const counter = document.querySelector("#message-count");
 const example = document.querySelector("#example");
 const canvas = document.querySelector("#terminal");
@@ -45,6 +47,7 @@ let animationRequest = 0;
 let exportController;
 let renderedMessage = "";
 let renderedStatus = "";
+const speedNumber = new Intl.NumberFormat("sv-SE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 function showFeedback(text, isError = false) {
   feedback.textContent = text;
@@ -116,10 +119,10 @@ function play() {
 }
 
 function animationFromEditor() {
-  return createAnimation(message.value, statusLine.value);
+  return createAnimation(message.value, statusLine.value, Number(speed.value));
 }
 
-function updatePreview(autoplay) {
+function updatePreview(autoplay, progress = autoplay ? 0 : 1) {
   const animation = animationFromEditor();
   pause();
   current = animation;
@@ -131,12 +134,9 @@ function updatePreview(autoplay) {
   position.max = current.duration;
   position.disabled = false;
   playback.disabled = false;
-  seek(autoplay ? 0 : current.duration);
+  seek(current.duration * progress);
   showFeedback("");
   if (autoplay) {
-    if (window.matchMedia("(max-width: 810px)").matches && monitor.getBoundingClientRect().top > innerHeight / 2) {
-      monitor.scrollIntoView({ block: "start" });
-    }
     play();
   } else {
     pause();
@@ -151,6 +151,9 @@ editor.addEventListener("submit", (event) => {
   event.preventDefault();
   try {
     updatePreview(true);
+    if (window.matchMedia("(max-width: 810px)").matches && monitor.getBoundingClientRect().top > innerHeight / 2) {
+      monitor.scrollIntoView({ block: "start" });
+    }
   } catch (error) {
     describeError(error, "Förhandsvisningen kunde inte visas.");
   }
@@ -173,6 +176,19 @@ for (const field of [message, statusLine]) {
     }
   });
 }
+
+speed.addEventListener("input", () => {
+  const formatted = speedNumber.format(Number(speed.value));
+  speedValue.value = `${formatted}×`;
+  speed.setAttribute("aria-valuetext", `${formatted} gånger normal hastighet`);
+  if (renderer && current && !exportController && message.value.trim()) {
+    try {
+      updatePreview(Boolean(animationRequest), playhead / current.duration);
+    } catch (error) {
+      describeError(error, "Skrivhastigheten kunde inte ändras.");
+    }
+  }
+});
 
 example.addEventListener("click", () => {
   message.value = testMessage;

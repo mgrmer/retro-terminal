@@ -79,15 +79,16 @@ label, h2 {
   font-weight: 620;
 }
 
-.optional, .counter, .format, .play-mode, .time, .feedback {
+.optional, .counter, .format, .play-mode, .time, .feedback, .speed-value {
   color: var(--muted);
   font-size: .875rem;
 }
 
 .optional { margin-inline-start: 5px; font-weight: 400; }
 .counter { justify-self: end; line-height: 1; }
-.format, .counter, .time { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.counter, .time, .format { font-family: var(--mono); }
+.format, .counter, .time, .speed-value { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.counter, .time, .format, .speed-value { font-family: var(--mono); }
+.speed-value { color: var(--green); }
 
 textarea, input[type="text"], button { font: inherit; }
 
@@ -183,7 +184,7 @@ canvas { display: block; width: 100%; height: auto; }
 
 .transport-button { min-height: 36px; font-size: .875rem; padding: 5px 10px; }
 
-#position {
+input[type="range"] {
   width: 100%;
   min-width: 0;
   margin: 0;

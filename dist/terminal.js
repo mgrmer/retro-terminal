@@ -1,6 +1,8 @@
 export const TERMINAL_WIDTH = 1280;
 export const TERMINAL_HEIGHT = 720;
 export const STATUS_LIMIT = 98;
+export const MIN_SPEED = 0.5;
+export const MAX_SPEED = 2;
 
 const LEFT = 96;
 const RIGHT = 1184;
@@ -110,9 +112,12 @@ function timingFor(message) {
   };
 }
 
-export function createAnimation(message, status = '') {
+export function createAnimation(message, status = '', speed = 1) {
   const content = message.replace(/\r\n?/g, '\n').normalize('NFC').trimEnd();
   const statusText = (status ?? '').normalize('NFC');
+  if (!Number.isFinite(speed) || speed < MIN_SPEED || speed > MAX_SPEED) {
+    throw new RangeError('Skrivhastigheten måste vara mellan 0,5× och 2×.');
+  }
   if (!content.trim()) throw new Error('Skriv ett meddelande först.');
   if (/\p{Cc}/u.test(content.replace(/[\n\t]/g, ''))) throw new Error('Meddelandet innehåller ett ogiltigt kontrolltecken.');
   if (/[\p{Cc}\u2028\u2029]/u.test(statusText)) throw new Error('Statusraden måste rymmas på en rad.');
@@ -172,7 +177,8 @@ export function createAnimation(message, status = '') {
       const final = key === finalStroke;
       const y = firstBaseline + (index - first) * LINE_HEIGHT;
       const x = LEFT + (key.column + 1) * BODY_STYLE.cell + 2;
-      show({ first, last: index, columns: key.column + 1 }, final ? FINAL_DELAY : key.delay, final ? null : { x, y });
+      const delay = final ? FINAL_DELAY : Math.max(MIN_FRAME_DELAY, Math.round(key.delay / (speed * 10)) * 10);
+      show({ first, last: index, columns: key.column + 1 }, delay, final ? null : { x, y });
     }
   });
 
