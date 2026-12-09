@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#191c18">
+  <meta name="description" content="Skriv på en grön CRT-terminal och spara meddelandet som en GIF.">
+  <title>Retroterminal</title>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div class="page">
+    <header class="masthead">
+      <h1>Retroterminal</h1>
+      <p>Skriv ett meddelande och spara det som en animerad GIF.</p>
+    </header>
+
+    <main class="workspace">
+      <form class="editor" id="editor" aria-label="Redigera terminalmeddelande">
+        <div class="field">
+          <div class="field-heading">
+            <label for="message">Meddelande</label>
+            <button type="button" class="text-button" id="example">Lägg in testtext</button>
+          </div>
+          <textarea id="message" maxlength="1600" rows="9" spellcheck="false" aria-describedby="message-count" required>Dockningsporten är öppen.
+Fortsätt till sluss 03.</textarea>
+          <span class="counter" id="message-count">49 / 1600</span>
+        </div>
+
+        <div class="field">
+          <label for="status-line">Statusrad <span class="optional">Valfri</span></label>
+          <input id="status-line" maxlength="98" type="text" spellcheck="false" autocomplete="off" value="RX 04 | RELÄ 07 | LÄNK LÅST" placeholder="Skriv en statusrad">
+        </div>
+
+        <div class="actions">
+          <button type="submit" class="primary-button" id="preview-button" disabled>Förhandsvisa</button>
+          <button type="button" class="secondary-button" id="download" disabled>Ladda ner GIF</button>
+        </div>
+        <p class="feedback" id="feedback" role="status">Laddar terminalen …</p>
+      </form>
+
+      <section class="monitor" aria-labelledby="preview-title">
+        <div class="monitor-heading">
+          <h2 id="preview-title">Förhandsvisning</h2>
+          <span class="format">1280 × 720</span>
+        </div>
+        <div class="terminal-screen">
+          <canvas id="terminal" width="1280" height="720" role="img" aria-label="Förhandsvisning av terminalmeddelandet"></canvas>
+        </div>
+        <div class="transport">
+          <button type="button" class="transport-button" id="playback" disabled>Spela igen</button>
+          <input id="position" type="range" min="0" max="1" value="0" step="10" aria-label="Spelposition" disabled>
+          <output class="time" id="time" for="position">0:00 / 0:00</output>
+        </div>
+        <p class="play-mode">GIF:en spelas en gång och stannar på slutbilden.</p>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

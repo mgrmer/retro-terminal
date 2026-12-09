@@ -1,0 +1,291 @@
+export const TERMINAL_WIDTH = 1280;
+export const TERMINAL_HEIGHT = 720;
+export const STATUS_LIMIT = 98;
+
+const LEFT = 96;
+const RIGHT = 1184;
+const FIRST_BASELINE = 110;
+const STATUS_BASELINE = 101;
+const LINE_HEIGHT = 42;
+const VISIBLE_ROWS = 13;
+const START_DELAY = 320;
+const FINAL_DELAY = 2000;
+const BLINK_INTERVAL = 320;
+const MIN_FRAME_DELAY = 20;
+const SYNC_STEPS = 12;
+const SCROLL_STEPS = 6;
+const STEP_DELAY = 30;
+const FONT_NAME = 'Terminal VT323';
+const TEXT_COLOR = '#98f8a5';
+const GLOW_COLOR = 'rgba(152, 248, 165, .38)';
+const GLYPH_TOP = 44;
+const GLYPH_HEIGHT = 60;
+const GLYPH_PAD = 4;
+const BODY_STYLE = { size: 40, cell: 16 };
+const STATUS_STYLE = { size: 28, cell: 11 };
+const delays = [40, 50, 60, 80, 110, 150];
+const whitespace = /^\s+$/u;
+const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('sv') : null;
+
+let assetPromise;
+
+function surface(width, height) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  return canvas;
+}
+
+export async function loadTerminalAssets() {
+  if (!assetPromise) {
+    assetPromise = prepareAssets().catch(error => {
+      assetPromise = undefined;
+      throw error;
+    });
+  }
+  return assetPromise;
+}
+
+async function prepareAssets() {
+  const background = new Image();
+  background.src = new URL('./assets/retroterminal.png', import.meta.url).href;
+  const fontUrl = new URL('./assets/VT323-Regular.ttf', import.meta.url).href;
+  const font = new FontFace(FONT_NAME, `url("${fontUrl}")`);
+  await Promise.all([background.decode(), font.load()]);
+  document.fonts.add(font);
+
+  const backdrop = surface(TERMINAL_WIDTH, TERMINAL_HEIGHT);
+  const backdropContext = backdrop.getContext('2d');
+  const scale = Math.max(TERMINAL_WIDTH / background.width, TERMINAL_HEIGHT / background.height);
+  const width = background.width * scale;
+  const height = background.height * scale;
+  backdropContext.drawImage(background, (TERMINAL_WIDTH - width) / 2, (TERMINAL_HEIGHT - height) / 2, width, height);
+
+  const pixels = backdropContext.getImageData(0, 0, TERMINAL_WIDTH, TERMINAL_HEIGHT);
+  for (let index = 0; index < pixels.data.length; index += 4) {
+    // Let the stationary raster show through the moving phosphor text.
+    pixels.data[index + 3] = Math.min(248, 210 + 2 * pixels.data[index + 1]);
+  }
+  const raster = surface(TERMINAL_WIDTH, TERMINAL_HEIGHT);
+  raster.getContext('2d').putImageData(pixels, 0, 0);
+  return { backdrop, raster };
+}
+
+function cellsOf(text) {
+  return segmenter ? Array.from(segmenter.segment(text), item => item.segment) : Array.from(text);
+}
+
+function wrapLine(line, columns) {
+  const cells = [];
+  for (const cell of cellsOf(line.trimEnd())) {
+    if (cell === '\t') cells.push(...Array(4 - cells.length % 4).fill(' '));
+    else cells.push(cell);
+  }
+  const rows = [];
+  let start = 0;
+  while (cells.length - start > columns) {
+    const limit = start + columns;
+    let breakAt = limit;
+    while (breakAt > start && !whitespace.test(cells[breakAt])) breakAt--;
+    if (breakAt === start || cells.slice(start, breakAt).every(cell => whitespace.test(cell))) breakAt = limit;
+    rows.push(cells.slice(start, breakAt));
+    start = breakAt;
+    while (start < cells.length && whitespace.test(cells[start])) start++;
+  }
+  rows.push(cells.slice(start));
+  return rows;
+}
+
+function timingFor(message) {
+  let state = 0x811c9dc5;
+  for (let index = 0; index < message.length; index++) {
+    state = Math.imul(state ^ message.charCodeAt(index), 0x01000193);
+  }
+  return character => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    const interval = delays[(state >>> 16) % delays.length];
+    if ('.!?…'.includes(character)) return interval + 170;
+    if (',;:'.includes(character)) return interval + 90;
+    return interval;
+  };
+}
+
+export function createAnimation(message, status = '') {
+  const content = message.replace(/\r\n?/g, '\n').normalize('NFC').trimEnd();
+  const statusText = (status ?? '').normalize('NFC');
+  if (!content.trim()) throw new Error('Skriv ett meddelande först.');
+  if (/\p{Cc}/u.test(content.replace(/[\n\t]/g, ''))) throw new Error('Meddelandet innehåller ett ogiltigt kontrolltecken.');
+  if (/[\p{Cc}\u2028\u2029]/u.test(statusText)) throw new Error('Statusraden måste rymmas på en rad.');
+  const statusCells = statusText.trim() ? cellsOf(statusText) : [];
+  if (statusCells.length > STATUS_LIMIT) throw new Error(`Statusraden får ha högst ${STATUS_LIMIT} tecken.`);
+
+  const firstBaseline = FIRST_BASELINE + (statusCells.length ? LINE_HEIGHT : 0);
+  const visibleRows = VISIBLE_ROWS - Number(Boolean(statusCells.length));
+  const columns = (RIGHT - LEFT) / BODY_STYLE.cell;
+  const rows = content.split('\n').flatMap(line => wrapLine(line, columns));
+  const characterDelay = timingFor(content);
+  const strokes = rows.map(row => {
+    const keys = [];
+    row.forEach((character, column) => {
+      if (whitespace.test(character)) {
+        const previous = keys.at(-1);
+        if (previous) previous.delay = Math.min(previous.delay + 30, 400);
+      } else {
+        keys.push({ column, delay: characterDelay(character) });
+      }
+    });
+    const last = keys.at(-1);
+    if (last) last.delay = Math.min(last.delay + 100, 400);
+    return keys;
+  });
+
+  const frames = [{ delay: STEP_DELAY }];
+  for (let step = 0; step < SYNC_STEPS; step++) {
+    frames.push({ delay: STEP_DELAY, syncY: Math.round(48 + step * 596 / (SYNC_STEPS - 1)) });
+  }
+  frames.push({ delay: STEP_DELAY });
+
+  let elapsed = 0;
+  function show(state, delay, cursor) {
+    while (delay) {
+      const phase = Math.floor(elapsed / BLINK_INTERVAL);
+      const untilBlink = BLINK_INTERVAL - elapsed % BLINK_INTERVAL;
+      const hold = cursor && untilBlink >= MIN_FRAME_DELAY && delay - untilBlink >= MIN_FRAME_DELAY
+        ? untilBlink : delay;
+      frames.push({ ...state, ready: true, delay: hold, cursor: phase % 2 === 0 ? cursor : null });
+      elapsed += hold;
+      delay -= hold;
+    }
+  }
+  show({ first: 0, last: -1 }, START_DELAY, { x: LEFT + 2, y: firstBaseline });
+
+  const finalStroke = strokes.at(-1).at(-1);
+  strokes.forEach((keys, index) => {
+    const first = Math.max(0, index - visibleRows + 1);
+    if (index >= visibleRows) {
+      for (let step = 1; step <= SCROLL_STEPS; step++) {
+        show({ first: first - 1, last: index - 1, offset: step * LINE_HEIGHT / SCROLL_STEPS,
+          ghost: 0.17 * (SCROLL_STEPS - step) / (SCROLL_STEPS - 1) }, STEP_DELAY, null);
+      }
+    }
+    for (const key of keys) {
+      const final = key === finalStroke;
+      const y = firstBaseline + (index - first) * LINE_HEIGHT;
+      const x = LEFT + (key.column + 1) * BODY_STYLE.cell + 2;
+      show({ first, last: index, columns: key.column + 1 }, final ? FINAL_DELAY : key.delay, final ? null : { x, y });
+    }
+  });
+
+  return { frames, rows, statusCells, firstBaseline, duration: elapsed + (SYNC_STEPS + 2) * STEP_DELAY };
+}
+
+export function createRenderer(canvas, assets) {
+  canvas.width = TERMINAL_WIDTH;
+  canvas.height = TERMINAL_HEIGHT;
+  const context = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
+  const layer = surface(TERMINAL_WIDTH, TERMINAL_HEIGHT);
+  const phosphor = layer.getContext('2d');
+  const glyphs = new Map();
+  let activeAnimation;
+  let rowImages;
+  let statusImage;
+
+  function glyphFor(cell, style) {
+    const key = `${style.size}:${cell}`;
+    if (!glyphs.has(key)) {
+      const glyph = surface(style.cell + 2 * GLYPH_PAD, GLYPH_HEIGHT);
+      const draw = glyph.getContext('2d');
+      draw.font = `${style.size}px "${FONT_NAME}", monospace`;
+      draw.textBaseline = 'alphabetic';
+      draw.fillStyle = TEXT_COLOR;
+      draw.shadowColor = GLOW_COLOR;
+      draw.shadowBlur = 3;
+      draw.fillText(cell, GLYPH_PAD, GLYPH_TOP, style.cell);
+      glyphs.set(key, glyph);
+    }
+    return glyphs.get(key);
+  }
+
+  function drawCells(target, cells, style, max, x, y) {
+    for (let column = 0; column < max; column++) {
+      const cell = cells[column];
+      if (!whitespace.test(cell)) target.drawImage(glyphFor(cell, style), x + column * style.cell, y);
+    }
+  }
+
+  function makeRow(cells, style) {
+    const image = surface(cells.length * style.cell + 2 * GLYPH_PAD, GLYPH_HEIGHT);
+    drawCells(image.getContext('2d'), cells, style, cells.length, 0, 0);
+    return image;
+  }
+
+  function rowFor(index) {
+    if (!rowImages.has(index)) rowImages.set(index, makeRow(activeAnimation.rows[index], BODY_STYLE));
+    return rowImages.get(index);
+  }
+
+  function paint(animation, index) {
+    context.drawImage(assets.backdrop, 0, 0);
+    if (!animation) return;
+    const frame = animation.frames[index];
+    if (frame.syncY !== undefined) {
+      const y = frame.syncY;
+      const band = context.createLinearGradient(0, y, 0, y + 22);
+      band.addColorStop(0, 'rgba(152, 248, 165, 0)');
+      band.addColorStop(.5, 'rgba(152, 248, 165, .14)');
+      band.addColorStop(1, 'rgba(152, 248, 165, 0)');
+      context.fillStyle = band;
+      context.fillRect(54, y, 1172, 22);
+    }
+    if (!frame.ready) return;
+    if (activeAnimation !== animation) {
+      activeAnimation = animation;
+      rowImages = new Map();
+      glyphs.clear();
+      statusImage = animation.statusCells.length ? makeRow(animation.statusCells, STATUS_STYLE) : null;
+    }
+
+    phosphor.clearRect(0, 0, TERMINAL_WIDTH, TERMINAL_HEIGHT);
+    if (statusImage) {
+      phosphor.globalAlpha = .635;
+      phosphor.drawImage(statusImage, LEFT - GLYPH_PAD, STATUS_BASELINE - GLYPH_TOP);
+      phosphor.globalAlpha = 1;
+    }
+
+    const { firstBaseline } = animation;
+    const scrollTop = firstBaseline - 39;
+    const cellLeft = LEFT - GLYPH_PAD;
+    phosphor.save();
+    phosphor.beginPath();
+    phosphor.rect(cellLeft, scrollTop, RIGHT - LEFT + 2 * GLYPH_PAD, 635 - scrollTop);
+    phosphor.clip();
+    for (let row = frame.first; row <= frame.last; row++) {
+      const y = firstBaseline + (row - frame.first) * LINE_HEIGHT - (frame.offset ?? 0) - GLYPH_TOP;
+      if (row === frame.last && frame.columns !== undefined && frame.columns < animation.rows[row].length) {
+        drawCells(phosphor, animation.rows[row], BODY_STYLE, frame.columns, cellLeft, y);
+      } else {
+        phosphor.drawImage(rowFor(row), cellLeft, y);
+      }
+    }
+    if (frame.ghost) {
+      phosphor.globalAlpha = frame.ghost;
+      phosphor.drawImage(rowFor(frame.first), cellLeft, firstBaseline - GLYPH_TOP);
+    }
+    phosphor.restore();
+    phosphor.globalCompositeOperation = 'destination-in';
+    phosphor.drawImage(assets.raster, 0, 0);
+    phosphor.globalCompositeOperation = 'source-over';
+    context.drawImage(layer, 0, 0);
+
+    if (frame.cursor) {
+      context.save();
+      context.fillStyle = TEXT_COLOR;
+      context.shadowColor = GLOW_COLOR;
+      context.shadowBlur = 3;
+      context.fillRect(frame.cursor.x, frame.cursor.y - 22, 12, 22);
+      context.restore();
+    }
+  }
+
+  return { paint };
+}
