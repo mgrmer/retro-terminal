@@ -14,6 +14,9 @@ const START_DELAY = 320;
 const FINAL_DELAY = 2000;
 const BLINK_INTERVAL = 320;
 const MIN_FRAME_DELAY = 20;
+const GIF_TICK = 10;
+const NORMAL_KEY_DELAY = 80;
+const MAX_KEY_DELAY = 400;
 const SYNC_STEPS = 12;
 const SCROLL_STEPS = 6;
 const STEP_DELAY = 30;
@@ -25,9 +28,8 @@ const GLYPH_HEIGHT = 60;
 const GLYPH_PAD = 4;
 const BODY_STYLE = { size: 40, cell: 16 };
 const STATUS_STYLE = { size: 28, cell: 11 };
-const delays = [40, 50, 60, 80, 110, 150];
 const whitespace = /^\s+$/u;
-const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('sv') : null;
+const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : null;
 
 let assetPromise;
 
@@ -98,51 +100,83 @@ function wrapLine(line, columns) {
   return rows;
 }
 
-function timingFor(message) {
+function burstWeights(message) {
   let state = 0x811c9dc5;
   for (let index = 0; index < message.length; index++) {
     state = Math.imul(state ^ message.charCodeAt(index), 0x01000193);
   }
-  return character => {
+  function random() {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-    const interval = delays[(state >>> 16) % delays.length];
-    if ('.!?…'.includes(character)) return interval + 170;
-    if (',;:'.includes(character)) return interval + 90;
-    return interval;
+    return state >>> 16;
+  }
+  let keysLeft = 2 + random() % 3;
+  let pace = 19 + random() % 20;
+  return () => {
+    const weight = pace + random() % 15;
+    keysLeft--;
+    if (keysLeft > 0) return weight;
+
+    const pause = 150 + random() % 85;
+    keysLeft = 3 + random() % 6;
+    pace = 19 + random() % 20;
+    return weight + pause;
   };
+}
+
+function assignTypingDelays(strokes, message, speed) {
+  const keys = strokes.flat();
+  keys.pop(); // The final glyph uses the fixed end hold.
+  if (!keys.length) return;
+
+  const nextWeight = burstWeights(message);
+  const weights = keys.map(key => nextWeight() + key.delay - NORMAL_KEY_DELAY);
+  const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+  const normalTime = keys.reduce((sum, key) => sum + key.delay, 0);
+  const variableTicks = Math.round(normalTime / (speed * GIF_TICK)) - keys.length * MIN_FRAME_DELAY / GIF_TICK;
+  let weightSoFar = 0;
+  let ticksSoFar = 0;
+
+  // Round cumulative times so the GIF's centisecond precision doesn't change the average rate.
+  keys.forEach((key, index) => {
+    weightSoFar += weights[index];
+    const ticks = Math.round(variableTicks * weightSoFar / totalWeight);
+    key.delay = MIN_FRAME_DELAY + (ticks - ticksSoFar) * GIF_TICK;
+    ticksSoFar = ticks;
+  });
 }
 
 export function createAnimation(message, status = '', speed = 1) {
   const content = message.replace(/\r\n?/g, '\n').normalize('NFC').trimEnd();
   const statusText = (status ?? '').normalize('NFC');
   if (!Number.isFinite(speed) || speed < MIN_SPEED || speed > MAX_SPEED) {
-    throw new RangeError('Skrivhastigheten måste vara mellan 0,5× och 2×.');
+    throw new RangeError('Typing speed must be between 0.5× and 2×.');
   }
-  if (!content.trim()) throw new Error('Skriv ett meddelande först.');
-  if (/\p{Cc}/u.test(content.replace(/[\n\t]/g, ''))) throw new Error('Meddelandet innehåller ett ogiltigt kontrolltecken.');
-  if (/[\p{Cc}\u2028\u2029]/u.test(statusText)) throw new Error('Statusraden måste rymmas på en rad.');
+  if (!content.trim()) throw new Error('Enter a message first.');
+  if (/\p{Cc}/u.test(content.replace(/[\n\t]/g, ''))) throw new Error('The message contains an invalid control character.');
+  if (/[\p{Cc}\u2028\u2029]/u.test(statusText)) throw new Error('The status line must fit on one line.');
   const statusCells = statusText.trim() ? cellsOf(statusText) : [];
-  if (statusCells.length > STATUS_LIMIT) throw new Error(`Statusraden får ha högst ${STATUS_LIMIT} tecken.`);
+  if (statusCells.length > STATUS_LIMIT) throw new Error(`The status line can contain up to ${STATUS_LIMIT} characters.`);
 
   const firstBaseline = FIRST_BASELINE + (statusCells.length ? LINE_HEIGHT : 0);
   const visibleRows = VISIBLE_ROWS - Number(Boolean(statusCells.length));
   const columns = (RIGHT - LEFT) / BODY_STYLE.cell;
   const rows = content.split('\n').flatMap(line => wrapLine(line, columns));
-  const characterDelay = timingFor(content);
   const strokes = rows.map(row => {
     const keys = [];
     row.forEach((character, column) => {
       if (whitespace.test(character)) {
         const previous = keys.at(-1);
-        if (previous) previous.delay = Math.min(previous.delay + 30, 400);
+        if (previous) previous.delay = Math.min(previous.delay + 30, MAX_KEY_DELAY);
       } else {
-        keys.push({ column, delay: characterDelay(character) });
+        const punctuationPause = '.!?…'.includes(character) ? 170 : ',;:'.includes(character) ? 90 : 0;
+        keys.push({ column, delay: NORMAL_KEY_DELAY + punctuationPause });
       }
     });
     const last = keys.at(-1);
-    if (last) last.delay = Math.min(last.delay + 100, 400);
+    if (last) last.delay = Math.min(last.delay + 100, MAX_KEY_DELAY);
     return keys;
   });
+  assignTypingDelays(strokes, content, speed);
 
   const frames = [{ delay: STEP_DELAY }];
   for (let step = 0; step < SYNC_STEPS; step++) {
@@ -177,7 +211,7 @@ export function createAnimation(message, status = '', speed = 1) {
       const final = key === finalStroke;
       const y = firstBaseline + (index - first) * LINE_HEIGHT;
       const x = LEFT + (key.column + 1) * BODY_STYLE.cell + 2;
-      const delay = final ? FINAL_DELAY : Math.max(MIN_FRAME_DELAY, Math.round(key.delay / (speed * 10)) * 10);
+      const delay = final ? FINAL_DELAY : key.delay;
       show({ first, last: index, columns: key.column + 1 }, delay, final ? null : { x, y });
     }
   });

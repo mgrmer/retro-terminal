@@ -18,23 +18,23 @@ const time = document.querySelector("#time");
 const feedback = document.querySelector("#feedback");
 
 const testMessage = [
-  "SIGNALPROV / RELÄ 07",
-  "01  BÄRVÅG OK",
-  "02  SYNK OK",
-  "03  KANAL 04",
-  "04  RELÄ 07",
-  "05  BUFFERT OK",
-  "06  KLOCKA OK",
+  "SIGNAL TEST / RELAY 07",
+  "01  CARRIER OK",
+  "02  SYNC OK",
+  "03  CHANNEL 04",
+  "04  RELAY 07",
+  "05  BUFFER OK",
+  "06  CLOCK OK",
   "07  DATA 001",
   "08  DATA 002",
   "09  DATA 003",
   "10  DATA 004",
   "11  DATA 005",
-  "12  RULLNING START",
-  "13  RULLNING PÅGÅR",
-  "14  KVITTENS MOTTAGEN",
-  "15  LÄNK STABIL",
-  "16  TEST KLART",
+  "12  SCROLL START",
+  "13  SCROLL IN PROGRESS",
+  "14  ACKNOWLEDGMENT RECEIVED",
+  "15  LINK STABLE",
+  "16  TEST COMPLETE",
 ].join("\n");
 
 let renderer;
@@ -47,7 +47,7 @@ let animationRequest = 0;
 let exportController;
 let renderedMessage = "";
 let renderedStatus = "";
-const speedNumber = new Intl.NumberFormat("sv-SE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const speedNumber = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 function showFeedback(text, isError = false) {
   feedback.textContent = text;
@@ -98,14 +98,14 @@ function seek(milliseconds) {
 function pause() {
   cancelAnimationFrame(animationRequest);
   animationRequest = 0;
-  playback.textContent = current && playhead >= current.duration ? "Spela igen" : "Spela";
+  playback.textContent = current && playhead >= current.duration ? "Replay" : "Play";
 }
 
 function play() {
   if (playhead >= current.duration) {
     seek(0);
   }
-  playback.textContent = "Pausa";
+  playback.textContent = "Pause";
   const start = performance.now() - playhead;
   function tick(now) {
     seek(now - start);
@@ -155,7 +155,7 @@ editor.addEventListener("submit", (event) => {
       monitor.scrollIntoView({ block: "start" });
     }
   } catch (error) {
-    describeError(error, "Förhandsvisningen kunde inte visas.");
+    describeError(error, "Could not preview the message.");
   }
 });
 
@@ -167,12 +167,12 @@ for (const field of [message, statusLine]) {
         try {
           updatePreview(false);
         } catch (error) {
-          describeError(error, "Statusraden kunde inte visas.");
+          describeError(error, "Could not display the status line.");
         }
         return;
       }
       const dirty = message.value !== renderedMessage || statusLine.value !== renderedStatus;
-      showFeedback(dirty ? "Tryck på Förhandsvisa för att spela upp den nya texten." : "");
+      showFeedback(dirty ? "Select Preview to play the edited message." : "");
     }
   });
 }
@@ -180,19 +180,19 @@ for (const field of [message, statusLine]) {
 speed.addEventListener("input", () => {
   const formatted = speedNumber.format(Number(speed.value));
   speedValue.value = `${formatted}×`;
-  speed.setAttribute("aria-valuetext", `${formatted} gånger normal hastighet`);
+  speed.setAttribute("aria-valuetext", `${formatted} times normal speed`);
   if (renderer && current && !exportController && message.value.trim()) {
     try {
       updatePreview(Boolean(animationRequest), playhead / current.duration);
     } catch (error) {
-      describeError(error, "Skrivhastigheten kunde inte ändras.");
+      describeError(error, "Could not change the typing speed.");
     }
   }
 });
 
 example.addEventListener("click", () => {
   message.value = testMessage;
-  statusLine.value = "RX 04 | RELÄ 07 | LÄNK LÅST";
+  statusLine.value = "RX 04 | RELAY 07 | LINK LOCKED";
   refreshEditor();
   if (renderer && !exportController) {
     updatePreview(false);
@@ -221,8 +221,8 @@ download.addEventListener("click", async () => {
   try {
     const animation = animationFromEditor();
     exportController = new AbortController();
-    download.textContent = "Avbryt export";
-    showFeedback("Skapar GIF …");
+    download.textContent = "Cancel export";
+    showFeedback("Creating GIF…");
     const exportCanvas = document.createElement("canvas");
     exportCanvas.width = canvas.width;
     exportCanvas.height = canvas.height;
@@ -237,28 +237,28 @@ download.addEventListener("click", async () => {
         const progress = Math.floor(10 * done / total) * 10;
         if (progress > lastProgress) {
           lastProgress = progress;
-          showFeedback(`Skapar GIF … ${progress} %`);
+          showFeedback(`Creating GIF… ${progress}%`);
         }
       },
     });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "terminalmeddelande.gif";
+    link.download = "terminal-message.gif";
     document.body.append(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
-    showFeedback("GIF:en är klar.");
+    showFeedback("GIF is ready.");
   } catch (error) {
     if (error?.name === "AbortError") {
-      showFeedback("Exporten avbröts.");
+      showFeedback("Export canceled.");
     } else {
-      describeError(error, "GIF:en kunde inte skapas.");
+      describeError(error, "Could not create the GIF.");
     }
   } finally {
     exportController = null;
-    download.textContent = "Ladda ner GIF";
+    download.textContent = "Download GIF";
     refreshEditor();
   }
 });
@@ -270,5 +270,5 @@ try {
   updatePreview(false);
   refreshEditor();
 } catch (error) {
-  describeError(error, "Terminalen kunde inte laddas. Ladda om sidan för att försöka igen.");
+  describeError(error, "Could not load the terminal. Reload the page to try again.");
 }

@@ -53,7 +53,7 @@ function addDeltaFrame(encoder, packed, region, delay, transparentIndex) {
   });
   const bytes = encoder.bytesView();
   if (bytes[descriptorOffset] !== 0x2c) {
-    throw new Error("GIF-exporten kunde inte skriva bildrutans position.");
+    throw new Error("GIF export could not set the frame position.");
   }
   const descriptor = new DataView(bytes.buffer, bytes.byteOffset + descriptorOffset, 10);
   descriptor.setUint16(1, region.left, true);
@@ -61,15 +61,15 @@ function addDeltaFrame(encoder, packed, region, delay, transparentIndex) {
 }
 
 function assertActive(signal) {
-  if (signal?.aborted) throw new DOMException("GIF-exporten avbröts.", "AbortError");
+  if (signal?.aborted) throw new DOMException("GIF export canceled.", "AbortError");
 }
 
 export async function encodeGif({ canvas, animation, paint, onProgress, signal }) {
   const { width, height } = canvas;
   const total = animation.frames.length;
-  if (!width || !height || !total) throw new Error("Det finns inga bildrutor att exportera.");
+  if (!width || !height || !total) throw new Error("There are no frames to export.");
   const context = canvas.getContext("2d", { willReadFrequently: true });
-  if (!context) throw new Error("Webbläsaren kan inte exportera terminalens bildrutor.");
+  if (!context) throw new Error("The browser cannot export the terminal frames.");
   const pixelCount = width * height;
   const pixelColors = new Uint8Array(pixelCount);
   const changes = new Uint8Array(pixelCount);
