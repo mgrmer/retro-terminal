@@ -90,6 +90,43 @@ label, h2 {
 .counter, .time, .format, .speed-value { font-family: var(--mono); }
 .speed-value { color: var(--green); }
 
+.align-control {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+}
+
+.align-control label { color: var(--muted); font-size: .875rem; font-weight: 400; }
+
+.align-control select {
+  appearance: none;
+  min-width: 77px;
+  min-height: 34px;
+  padding: 5px 25px 5px 9px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  color: var(--text);
+  background: var(--field);
+  font: inherit;
+  font-size: .875rem;
+  cursor: pointer;
+}
+
+.align-control::after {
+  position: absolute;
+  inset-inline-end: 10px;
+  top: calc(50% - 5px);
+  width: 7px;
+  height: 7px;
+  border: solid var(--muted);
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+  content: "";
+}
+
 textarea, input[type="text"], button { font: inherit; }
 
 textarea, input[type="text"] {
@@ -120,7 +157,7 @@ button {
 
 button:disabled, input:disabled { cursor: default; opacity: .58; }
 
-:where(button, textarea, input):focus-visible {
+:where(button, textarea, input, select):focus-visible {
   outline: 2px solid var(--green);
   outline-offset: 3px;
 }

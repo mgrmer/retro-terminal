@@ -8,6 +8,7 @@ const LEFT = 96;
 const RIGHT = 1184;
 const FIRST_BASELINE = 110;
 const STATUS_BASELINE = 101;
+const BOTTOM_BASELINE = 664;
 const LINE_HEIGHT = 42;
 const VISIBLE_ROWS = 13;
 const START_DELAY = 320;
@@ -27,7 +28,7 @@ const GLYPH_TOP = 44;
 const GLYPH_HEIGHT = 60;
 const GLYPH_PAD = 4;
 const BODY_STYLE = { size: 40, cell: 16 };
-const STATUS_STYLE = { size: 28, cell: 11 };
+const PINNED_STYLE = { size: 28, cell: 11 };
 const whitespace = /^\s+$/u;
 const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : null;
 
@@ -77,6 +78,21 @@ async function prepareAssets() {
 
 function cellsOf(text) {
   return segmenter ? Array.from(segmenter.segment(text), item => item.segment) : Array.from(text);
+}
+
+function pinnedLineCells(text, label) {
+  const content = (text ?? '').normalize('NFC');
+  if (/[\p{Cc}\u2028\u2029]/u.test(content)) throw new Error(`The ${label} must fit on one line.`);
+  const cells = content.trim() ? cellsOf(content) : [];
+  if (cells.length > STATUS_LIMIT) throw new Error(`The ${label} can contain up to ${STATUS_LIMIT} characters.`);
+  return cells;
+}
+
+function pinnedLineLeft(columnCount, alignment) {
+  const remainingWidth = RIGHT - LEFT - columnCount * PINNED_STYLE.cell;
+  if (alignment === 'right') return LEFT + remainingWidth;
+  if (alignment === 'center') return LEFT + Math.round(remainingWidth / 2);
+  return LEFT;
 }
 
 function wrapLine(line, columns) {
@@ -145,17 +161,17 @@ function assignTypingDelays(strokes, message, speed) {
   });
 }
 
-export function createAnimation(message, status = '', speed = 1) {
+export function createAnimation(message, status = '', speed = 1, bottomLine = '', alignments = {}) {
   const content = message.replace(/\r\n?/g, '\n').normalize('NFC').trimEnd();
-  const statusText = (status ?? '').normalize('NFC');
   if (!Number.isFinite(speed) || speed < MIN_SPEED || speed > MAX_SPEED) {
     throw new RangeError('Typing speed must be between 0.5× and 2×.');
   }
   if (!content.trim()) throw new Error('Enter a message first.');
   if (/\p{Cc}/u.test(content.replace(/[\n\t]/g, ''))) throw new Error('The message contains an invalid control character.');
-  if (/[\p{Cc}\u2028\u2029]/u.test(statusText)) throw new Error('The status line must fit on one line.');
-  const statusCells = statusText.trim() ? cellsOf(statusText) : [];
-  if (statusCells.length > STATUS_LIMIT) throw new Error(`The status line can contain up to ${STATUS_LIMIT} characters.`);
+  const statusCells = pinnedLineCells(status, 'status line');
+  const bottomCells = pinnedLineCells(bottomLine, 'bottom line');
+  const statusLeft = pinnedLineLeft(statusCells.length, alignments?.status);
+  const bottomLeft = pinnedLineLeft(bottomCells.length, alignments?.bottom);
 
   const firstBaseline = FIRST_BASELINE + (statusCells.length ? LINE_HEIGHT : 0);
   const visibleRows = VISIBLE_ROWS - Number(Boolean(statusCells.length));
@@ -216,7 +232,10 @@ export function createAnimation(message, status = '', speed = 1) {
     }
   });
 
-  return { frames, rows, statusCells, firstBaseline, duration: elapsed + (SYNC_STEPS + 2) * STEP_DELAY };
+  return {
+    frames, rows, statusCells, bottomCells, statusLeft, bottomLeft, firstBaseline,
+    duration: elapsed + (SYNC_STEPS + 2) * STEP_DELAY,
+  };
 }
 
 export function createRenderer(canvas, assets) {
@@ -228,7 +247,7 @@ export function createRenderer(canvas, assets) {
   const glyphs = new Map();
   let activeAnimation;
   let rowImages;
-  let statusImage;
+  let pinnedImages;
 
   function glyphFor(cell, style) {
     const key = `${style.size}:${cell}`;
@@ -282,13 +301,19 @@ export function createRenderer(canvas, assets) {
       activeAnimation = animation;
       rowImages = new Map();
       glyphs.clear();
-      statusImage = animation.statusCells.length ? makeRow(animation.statusCells, STATUS_STYLE) : null;
+      pinnedImages = [
+        { cells: animation.statusCells, baseline: STATUS_BASELINE, left: animation.statusLeft },
+        { cells: animation.bottomCells, baseline: BOTTOM_BASELINE, left: animation.bottomLeft },
+      ].filter(({ cells }) => cells.length)
+        .map(({ cells, baseline, left }) => ({ image: makeRow(cells, PINNED_STYLE), baseline, left }));
     }
 
     phosphor.clearRect(0, 0, TERMINAL_WIDTH, TERMINAL_HEIGHT);
-    if (statusImage) {
+    if (pinnedImages.length) {
       phosphor.globalAlpha = .635;
-      phosphor.drawImage(statusImage, LEFT - GLYPH_PAD, STATUS_BASELINE - GLYPH_TOP);
+      for (const { image, baseline, left } of pinnedImages) {
+        phosphor.drawImage(image, left - GLYPH_PAD, baseline - GLYPH_TOP);
+      }
       phosphor.globalAlpha = 1;
     }
 

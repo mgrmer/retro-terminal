@@ -4,6 +4,9 @@ import { encodeGif } from "./gif.js";
 const editor = document.querySelector("#editor");
 const message = document.querySelector("#message");
 const statusLine = document.querySelector("#status-line");
+const statusAlign = document.querySelector("#status-align");
+const bottomLine = document.querySelector("#bottom-line");
+const bottomAlign = document.querySelector("#bottom-align");
 const speed = document.querySelector("#speed");
 const speedValue = document.querySelector("#speed-value");
 const counter = document.querySelector("#message-count");
@@ -47,6 +50,7 @@ let animationRequest = 0;
 let exportController;
 let renderedMessage = "";
 let renderedStatus = "";
+let renderedBottom = "";
 const speedNumber = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 function showFeedback(text, isError = false) {
@@ -119,7 +123,10 @@ function play() {
 }
 
 function animationFromEditor() {
-  return createAnimation(message.value, statusLine.value, Number(speed.value));
+  return createAnimation(message.value, statusLine.value, Number(speed.value), bottomLine.value, {
+    status: statusAlign.value,
+    bottom: bottomAlign.value,
+  });
 }
 
 function updatePreview(autoplay, progress = autoplay ? 0 : 1) {
@@ -128,6 +135,7 @@ function updatePreview(autoplay, progress = autoplay ? 0 : 1) {
   current = animation;
   renderedMessage = message.value;
   renderedStatus = statusLine.value;
+  renderedBottom = bottomLine.value;
   let end = 0;
   frameEnds = current.frames.map(({ delay }) => (end += delay));
   paintedFrame = -1;
@@ -159,19 +167,20 @@ editor.addEventListener("submit", (event) => {
   }
 });
 
-for (const field of [message, statusLine]) {
+for (const field of [message, statusLine, statusAlign, bottomLine, bottomAlign]) {
   field.addEventListener("input", () => {
     refreshEditor();
     if (renderer && !exportController) {
-      if (field === statusLine && message.value.trim()) {
+      if (field !== message && message.value.trim()) {
         try {
           updatePreview(false);
         } catch (error) {
-          describeError(error, "Could not display the status line.");
+          describeError(error, "Could not display the line.");
         }
         return;
       }
-      const dirty = message.value !== renderedMessage || statusLine.value !== renderedStatus;
+      const dirty = message.value !== renderedMessage ||
+        statusLine.value !== renderedStatus || bottomLine.value !== renderedBottom;
       showFeedback(dirty ? "Select Preview to play the edited message." : "");
     }
   });
@@ -193,6 +202,7 @@ speed.addEventListener("input", () => {
 example.addEventListener("click", () => {
   message.value = testMessage;
   statusLine.value = "RX 04 | RELAY 07 | LINK LOCKED";
+  bottomLine.value = "TERM 04 | INTERNAL CIRCUIT";
   refreshEditor();
   if (renderer && !exportController) {
     updatePreview(false);

@@ -29,8 +29,33 @@ Proceed to airlock 03.</textarea>
         </div>
 
         <div class="field">
-          <label for="status-line">Status line <span class="optional">Optional</span></label>
+          <div class="field-heading">
+            <label for="status-line">Status line <span class="optional">Optional</span></label>
+            <div class="align-control">
+              <label for="status-align">Align</label>
+              <select id="status-align" aria-label="Align status line">
+                <option value="left">Left</option>
+                <option value="center">Center</option>
+                <option value="right">Right</option>
+              </select>
+            </div>
+          </div>
           <input id="status-line" maxlength="98" type="text" spellcheck="false" autocomplete="off" value="RX 04 | RELAY 07 | LINK LOCKED" placeholder="Enter a status line">
+        </div>
+
+        <div class="field">
+          <div class="field-heading">
+            <label for="bottom-line">Bottom line <span class="optional">Optional</span></label>
+            <div class="align-control">
+              <label for="bottom-align">Align</label>
+              <select id="bottom-align" aria-label="Align bottom line">
+                <option value="left">Left</option>
+                <option value="center">Center</option>
+                <option value="right">Right</option>
+              </select>
+            </div>
+          </div>
+          <input id="bottom-line" maxlength="98" type="text" spellcheck="false" autocomplete="off" placeholder="Enter a line below the message">
         </div>
 
         <div class="field">
