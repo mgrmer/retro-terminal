@@ -1,5 +1,6 @@
 import { createAnimation, createRenderer, loadTerminalAssets } from "./terminal.js";
 import { encodeGif } from "./gif.js";
+import { copyGif } from "./clipboard.js";
 
 const editor = document.querySelector("#editor");
 const message = document.querySelector("#message");
@@ -14,6 +15,7 @@ const example = document.querySelector("#example");
 const canvas = document.querySelector("#terminal");
 const monitor = document.querySelector(".monitor");
 const preview = document.querySelector("#preview-button");
+const copy = document.querySelector("#copy-gif");
 const download = document.querySelector("#download");
 const playback = document.querySelector("#playback");
 const position = document.querySelector("#position");
@@ -47,7 +49,7 @@ let frameEnds = [];
 let paintedFrame = -1;
 let playhead = 0;
 let animationRequest = 0;
-let exportController;
+let exportJob;
 let renderedMessage = "";
 let renderedStatus = "";
 let renderedBottom = "";
@@ -62,7 +64,9 @@ function refreshEditor() {
   const hasText = message.value.trim().length > 0;
   counter.textContent = `${message.value.length} / ${message.maxLength}`;
   preview.disabled = !renderer || !hasText;
-  download.disabled = !renderer || (!hasText && !exportController);
+  for (const button of [copy, download]) {
+    button.disabled = !renderer || (exportJob ? exportJob.button !== button : !hasText);
+  }
 }
 
 function timecode(milliseconds) {
@@ -170,7 +174,7 @@ editor.addEventListener("submit", (event) => {
 for (const field of [message, statusLine, statusAlign, bottomLine, bottomAlign]) {
   field.addEventListener("input", () => {
     refreshEditor();
-    if (renderer && !exportController) {
+    if (renderer && !exportJob) {
       if (field !== message && message.value.trim()) {
         try {
           updatePreview(false);
@@ -190,7 +194,7 @@ speed.addEventListener("input", () => {
   const formatted = speedNumber.format(Number(speed.value));
   speedValue.value = `${formatted}×`;
   speed.setAttribute("aria-valuetext", `${formatted} times normal speed`);
-  if (renderer && current && !exportController && message.value.trim()) {
+  if (renderer && current && !exportJob && message.value.trim()) {
     try {
       updatePreview(Boolean(animationRequest), playhead / current.duration);
     } catch (error) {
@@ -204,7 +208,7 @@ example.addEventListener("click", () => {
   statusLine.value = "RX 04 | RELAY 07 | LINK LOCKED";
   bottomLine.value = "TERM 04 | INTERNAL CIRCUIT";
   refreshEditor();
-  if (renderer && !exportController) {
+  if (renderer && !exportJob) {
     updatePreview(false);
   }
 });
@@ -223,55 +227,86 @@ position.addEventListener("input", () => {
   pause();
 });
 
-download.addEventListener("click", async () => {
-  if (exportController) {
-    exportController.abort();
+function encodeEditorGif(animation, signal) {
+  signal.throwIfAborted();
+  const exportCanvas = document.createElement("canvas");
+  exportCanvas.width = canvas.width;
+  exportCanvas.height = canvas.height;
+  const exportRenderer = createRenderer(exportCanvas, terminalAssets);
+  let lastProgress = 0;
+  return encodeGif({
+    canvas: exportCanvas,
+    animation,
+    paint: (index) => exportRenderer.paint(animation, index),
+    signal,
+    onProgress(done, total) {
+      const progress = Math.floor(10 * done / total) * 10;
+      if (progress > lastProgress) {
+        lastProgress = progress;
+        showFeedback(`Creating GIF… ${progress}%`);
+      }
+    },
+  });
+}
+
+function downloadGif(blob) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "terminal-message.gif";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+async function exportGif(button) {
+  if (exportJob) {
+    if (exportJob.button === button) {
+      exportJob.controller.abort();
+    }
     return;
   }
+
+  const copying = button === copy;
+  const label = button.textContent;
+  const controller = new AbortController();
+  exportJob = { button, controller };
+  button.textContent = copying ? "Cancel copy" : "Cancel export";
+  refreshEditor();
+  showFeedback("Creating GIF…");
+
   try {
     const animation = animationFromEditor();
-    exportController = new AbortController();
-    download.textContent = "Cancel export";
-    showFeedback("Creating GIF…");
-    const exportCanvas = document.createElement("canvas");
-    exportCanvas.width = canvas.width;
-    exportCanvas.height = canvas.height;
-    const exportRenderer = createRenderer(exportCanvas, terminalAssets);
-    let lastProgress = 0;
-    const blob = await encodeGif({
-      canvas: exportCanvas,
-      animation,
-      paint: (index) => exportRenderer.paint(animation, index),
-      signal: exportController.signal,
-      onProgress(done, total) {
-        const progress = Math.floor(10 * done / total) * 10;
-        if (progress > lastProgress) {
-          lastProgress = progress;
-          showFeedback(`Creating GIF… ${progress}%`);
-        }
-      },
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "terminal-message.gif";
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
-    showFeedback("GIF is ready.");
-  } catch (error) {
-    if (error?.name === "AbortError") {
-      showFeedback("Export canceled.");
+    const gif = Promise.resolve().then(() => encodeEditorGif(animation, controller.signal));
+    if (copying) {
+      // The browser needs the click's activation before the GIF is ready.
+      void gif.catch(() => {});
+      await copyGif(gif);
+      showFeedback("GIF copied to clipboard.");
     } else {
-      describeError(error, "Could not create the GIF.");
+      downloadGif(await gif);
+      showFeedback("GIF is ready.");
+    }
+  } catch (error) {
+    if (controller.signal.aborted || error?.name === "AbortError") {
+      showFeedback(copying ? "Copy canceled." : "Export canceled.");
+    } else if (copying && error?.name === "NotAllowedError") {
+      showFeedback("Clipboard access was denied. Use Download GIF.", true);
+    } else {
+      describeError(error, copying ? "Could not copy the GIF." : "Could not create the GIF.");
     }
   } finally {
-    exportController = null;
-    download.textContent = "Download GIF";
+    controller.abort();
+    exportJob = null;
+    button.textContent = label;
     refreshEditor();
   }
-});
+}
+
+for (const button of [copy, download]) {
+  button.addEventListener("click", () => void exportGif(button));
+}
 
 refreshEditor();
 try {

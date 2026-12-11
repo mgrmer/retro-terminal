@@ -178,9 +178,11 @@ button:disabled, input:disabled { cursor: default; opacity: .58; }
 
 .actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 9px;
 }
+
+.actions button { padding-inline: 7px; font-size: .875rem; }
 
 .primary-button {
   background: var(--green);
