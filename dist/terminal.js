@@ -27,6 +27,10 @@ const GLOW_COLOR = 'rgba(152, 248, 165, .38)';
 const GLYPH_TOP = 44;
 const GLYPH_HEIGHT = 60;
 const GLYPH_PAD = 4;
+const GLASS_X_FIT = .91;
+const GLASS_Y_FIT = .87;
+const GLASS_BOW = 6;
+const GLASS_STRIP_WIDTH = 32;
 const BODY_STYLE = { size: 40, cell: 16 };
 const PINNED_STYLE = { size: 28, cell: 11 };
 const whitespace = /^\s+$/u;
@@ -39,6 +43,21 @@ function surface(width, height) {
   canvas.width = width;
   canvas.height = height;
   return canvas;
+}
+
+function glassX(x) {
+  const center = TERMINAL_WIDTH / 2;
+  return Math.round(center + (x - center) * GLASS_X_FIT);
+}
+
+function glassInset(x) {
+  const distance = Math.min(1, Math.abs(2 * x - LEFT - RIGHT) / (RIGHT - LEFT));
+  return GLASS_BOW * distance ** 2;
+}
+
+function glassY(y, inset = 0) {
+  const center = TERMINAL_HEIGHT / 2;
+  return center + (y - center) * (GLASS_Y_FIT - inset / center);
 }
 
 export async function loadTerminalAssets() {
@@ -244,6 +263,16 @@ export function createRenderer(canvas, assets) {
   const context = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
   const layer = surface(TERMINAL_WIDTH, TERMINAL_HEIGHT);
   const phosphor = layer.getContext('2d');
+  const glass = surface(TERMINAL_WIDTH, TERMINAL_HEIGHT);
+  const optics = glass.getContext('2d');
+  const strips = [];
+  for (let x = LEFT - GLYPH_PAD; x < RIGHT + GLYPH_PAD; x += GLASS_STRIP_WIDTH) {
+    const end = Math.min(x + GLASS_STRIP_WIDTH, RIGHT + GLYPH_PAD);
+    const left = glassX(x);
+    const inset = glassInset((x + end) / 2);
+    const top = glassY(0, inset);
+    strips.push([x, 0, end - x, TERMINAL_HEIGHT, left, top, glassX(end) - left, TERMINAL_HEIGHT - 2 * top]);
+  }
   const glyphs = new Map();
   let activeAnimation;
   let rowImages;
@@ -288,13 +317,16 @@ export function createRenderer(canvas, assets) {
     if (!animation) return;
     const frame = animation.frames[index];
     if (frame.syncY !== undefined) {
-      const y = frame.syncY;
-      const band = context.createLinearGradient(0, y, 0, y + 22);
+      const top = glassY(frame.syncY);
+      const bottom = glassY(frame.syncY + 22);
+      const left = glassX(LEFT - GLYPH_PAD);
+      const right = glassX(RIGHT + GLYPH_PAD);
+      const band = context.createLinearGradient(0, top, 0, bottom);
       band.addColorStop(0, 'rgba(152, 248, 165, 0)');
       band.addColorStop(.5, 'rgba(152, 248, 165, .14)');
       band.addColorStop(1, 'rgba(152, 248, 165, 0)');
       context.fillStyle = band;
-      context.fillRect(54, y, 1172, 22);
+      context.fillRect(left, top, right - left, bottom - top);
     }
     if (!frame.ready) return;
     if (activeAnimation !== animation) {
@@ -337,17 +369,24 @@ export function createRenderer(canvas, assets) {
       phosphor.drawImage(rowFor(frame.first), cellLeft, firstBaseline - GLYPH_TOP);
     }
     phosphor.restore();
-    phosphor.globalCompositeOperation = 'destination-in';
-    phosphor.drawImage(assets.raster, 0, 0);
-    phosphor.globalCompositeOperation = 'source-over';
-    context.drawImage(layer, 0, 0);
+    // Fit the logical screen to the glass with a subtle vertical bow. The raster stays fixed in glass coordinates.
+    optics.clearRect(0, 0, TERMINAL_WIDTH, TERMINAL_HEIGHT);
+    for (const strip of strips) optics.drawImage(layer, ...strip);
+    optics.globalCompositeOperation = 'destination-in';
+    optics.drawImage(assets.raster, 0, 0);
+    optics.globalCompositeOperation = 'source-over';
+    context.drawImage(glass, 0, 0);
 
     if (frame.cursor) {
+      const { x, y } = frame.cursor;
+      const left = glassX(x);
+      const inset = glassInset(x + 6);
+      const top = glassY(y - 22, inset);
       context.save();
       context.fillStyle = TEXT_COLOR;
       context.shadowColor = GLOW_COLOR;
       context.shadowBlur = 3;
-      context.fillRect(frame.cursor.x, frame.cursor.y - 22, 12, 22);
+      context.fillRect(left, top, glassX(x + 12) - left, glassY(y, inset) - top);
       context.restore();
     }
   }
