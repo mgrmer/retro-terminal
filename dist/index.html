@@ -18,11 +18,15 @@
 
     <main class="workspace">
       <form class="editor" id="editor" aria-label="Terminal message editor">
+        <div class="message-library">
+          <select id="saved-messages" aria-label="Saved messages">
+            <option value="" selected disabled>Load a message…</option>
+          </select>
+          <button type="button" class="secondary-button" id="save-message" disabled>Save message</button>
+        </div>
+
         <div class="field">
-          <div class="field-heading">
-            <label for="message">Message</label>
-            <button type="button" class="text-button" id="example">Insert sample</button>
-          </div>
+          <label for="message">Message</label>
           <textarea id="message" maxlength="1600" rows="7" spellcheck="false" aria-describedby="message-count" required>The docking hatch is open.
 Proceed to airlock 03.</textarea>
           <span class="counter" id="message-count">49 / 1600</span>
@@ -91,5 +95,19 @@ Proceed to airlock 03.</textarea>
       </section>
     </main>
   </div>
+  <dialog class="save-dialog" id="save-message-dialog" aria-labelledby="save-message-title">
+    <form method="dialog" class="save-message-form" id="save-message-form">
+      <h2 id="save-message-title">Save message</h2>
+      <div class="field">
+        <label for="message-name">Name</label>
+        <input id="message-name" type="text" maxlength="80" autocomplete="off" required autofocus aria-describedby="save-message-error">
+        <p class="save-error" id="save-message-error" role="alert"></p>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="secondary-button" id="cancel-save-message">Cancel</button>
+        <button type="submit" class="primary-button">Save</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>

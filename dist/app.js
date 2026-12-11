@@ -1,6 +1,7 @@
 import { createAnimation, createRenderer, loadTerminalAssets } from "./terminal.js";
 import { encodeGif } from "./gif.js";
 import { copyGif } from "./clipboard.js";
+import { loadSavedMessages, MESSAGE_STORAGE_PREFIX, saveSavedMessage } from "./saved-messages.js";
 
 const editor = document.querySelector("#editor");
 const message = document.querySelector("#message");
@@ -11,7 +12,13 @@ const bottomAlign = document.querySelector("#bottom-align");
 const speed = document.querySelector("#speed");
 const speedValue = document.querySelector("#speed-value");
 const counter = document.querySelector("#message-count");
-const example = document.querySelector("#example");
+const savedMessageList = document.querySelector("#saved-messages");
+const saveMessageButton = document.querySelector("#save-message");
+const saveMessageDialog = document.querySelector("#save-message-dialog");
+const saveMessageForm = document.querySelector("#save-message-form");
+const messageName = document.querySelector("#message-name");
+const saveMessageError = document.querySelector("#save-message-error");
+const cancelSaveMessage = document.querySelector("#cancel-save-message");
 const canvas = document.querySelector("#terminal");
 const monitor = document.querySelector(".monitor");
 const preview = document.querySelector("#preview-button");
@@ -22,25 +29,31 @@ const position = document.querySelector("#position");
 const time = document.querySelector("#time");
 const feedback = document.querySelector("#feedback");
 
-const testMessage = [
-  "SIGNAL TEST / RELAY 07",
-  "01  CARRIER OK",
-  "02  SYNC OK",
-  "03  CHANNEL 04",
-  "04  RELAY 07",
-  "05  BUFFER OK",
-  "06  CLOCK OK",
-  "07  DATA 001",
-  "08  DATA 002",
-  "09  DATA 003",
-  "10  DATA 004",
-  "11  DATA 005",
-  "12  SCROLL START",
-  "13  SCROLL IN PROGRESS",
-  "14  ACKNOWLEDGMENT RECEIVED",
-  "15  LINK STABLE",
-  "16  TEST COMPLETE",
-].join("\n");
+const sampleMessage = {
+  id: "sample",
+  name: "Sample message",
+  message: [
+    "SIGNAL TEST / RELAY 07",
+    "01  CARRIER OK",
+    "02  SYNC OK",
+    "03  CHANNEL 04",
+    "04  RELAY 07",
+    "05  BUFFER OK",
+    "06  CLOCK OK",
+    "07  DATA 001",
+    "08  DATA 002",
+    "09  DATA 003",
+    "10  DATA 004",
+    "11  DATA 005",
+    "12  SCROLL START",
+    "13  SCROLL IN PROGRESS",
+    "14  ACKNOWLEDGMENT RECEIVED",
+    "15  LINK STABLE",
+    "16  TEST COMPLETE",
+  ].join("\n"),
+  statusLine: "RX 04 | RELAY 07 | LINK LOCKED",
+  bottomLine: "TERM 04 | INTERNAL CIRCUIT",
+};
 
 let renderer;
 let terminalAssets;
@@ -53,6 +66,7 @@ let exportJob;
 let renderedMessage = "";
 let renderedStatus = "";
 let renderedBottom = "";
+let messageLibrary = [sampleMessage];
 const speedNumber = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 function showFeedback(text, isError = false) {
@@ -64,6 +78,8 @@ function refreshEditor() {
   const hasText = message.value.trim().length > 0;
   counter.textContent = `${message.value.length} / ${message.maxLength}`;
   preview.disabled = !renderer || !hasText;
+  saveMessageButton.disabled = !hasText || Boolean(exportJob);
+  savedMessageList.disabled = Boolean(exportJob);
   for (const button of [copy, download]) {
     button.disabled = !renderer || (exportJob ? exportJob.button !== button : !hasText);
   }
@@ -203,13 +219,87 @@ speed.addEventListener("input", () => {
   }
 });
 
-example.addEventListener("click", () => {
-  message.value = testMessage;
-  statusLine.value = "RX 04 | RELAY 07 | LINK LOCKED";
-  bottomLine.value = "TERM 04 | INTERNAL CIRCUIT";
+function refreshSavedMessages() {
+  try {
+    messageLibrary = [sampleMessage, ...loadSavedMessages()];
+  } catch {
+    messageLibrary = [sampleMessage];
+  }
+  const placeholder = new Option("Load a message…", "", true, true);
+  placeholder.disabled = true;
+  savedMessageList.replaceChildren(
+    placeholder,
+    ...messageLibrary.map(({ name, id }) => new Option(name, id)),
+  );
+}
+
+savedMessageList.addEventListener("change", () => {
+  const saved = messageLibrary.find(({ id }) => id === savedMessageList.value);
+  savedMessageList.value = "";
+  if (!saved) return;
+
+  message.value = saved.message;
+  statusLine.value = saved.statusLine;
+  bottomLine.value = saved.bottomLine;
+  statusAlign.value = saved.statusAlign ?? statusAlign.value;
+  bottomAlign.value = saved.bottomAlign ?? bottomAlign.value;
   refreshEditor();
   if (renderer && !exportJob) {
-    updatePreview(false);
+    try {
+      updatePreview(false);
+      showFeedback(`Loaded “${saved.name}”.`);
+    } catch (error) {
+      describeError(error, "Could not preview the saved message.");
+    }
+  }
+});
+
+saveMessageButton.addEventListener("click", () => {
+  saveMessageForm.reset();
+  saveMessageError.textContent = "";
+  saveMessageDialog.showModal();
+});
+
+cancelSaveMessage.addEventListener("click", () => saveMessageDialog.close());
+messageName.addEventListener("input", () => {
+  saveMessageError.textContent = "";
+});
+
+saveMessageForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const name = messageName.value.trim().normalize("NFC");
+  if (!name) {
+    saveMessageError.textContent = "Enter a name for the message.";
+    messageName.focus();
+    return;
+  }
+  try {
+    const savedMessages = [sampleMessage, ...loadSavedMessages()];
+    if (savedMessages.some((saved) => saved.name.normalize("NFC").toLowerCase() === name.toLowerCase())) {
+      saveMessageError.textContent = "A message with that name already exists.";
+      messageName.focus();
+      return;
+    }
+    saveSavedMessage({
+      name,
+      message: message.value,
+      statusLine: statusLine.value,
+      bottomLine: bottomLine.value,
+      statusAlign: statusAlign.value,
+      bottomAlign: bottomAlign.value,
+    });
+  } catch {
+    saveMessageError.textContent = "Could not save this message in this browser.";
+    return;
+  }
+  refreshSavedMessages();
+  saveMessageDialog.close();
+  showFeedback("Message saved in this browser.");
+});
+
+window.addEventListener("storage", (event) => {
+  if (event.key === null || event.key.startsWith(MESSAGE_STORAGE_PREFIX)) {
+    refreshSavedMessages();
   }
 });
 
@@ -308,6 +398,7 @@ for (const button of [copy, download]) {
   button.addEventListener("click", () => void exportGif(button));
 }
 
+refreshSavedMessages();
 refreshEditor();
 try {
   terminalAssets = await loadTerminalAssets();
