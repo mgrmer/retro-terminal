@@ -60,6 +60,44 @@ function glassY(y, inset = 0) {
   return center + (y - center) * (GLASS_Y_FIT - inset / center);
 }
 
+function makeGlassReflection() {
+  const reflection = surface(TERMINAL_WIDTH, TERMINAL_HEIGHT);
+  const draw = reflection.getContext('2d');
+
+  // Follow the inner surface of the curved tube in the backdrop.
+  draw.beginPath();
+  draw.moveTo(190, 73);
+  draw.bezierCurveTo(390, 52, 890, 52, 1090, 73);
+  draw.bezierCurveTo(1186, 82, 1196, 120, 1206, 191);
+  draw.quadraticCurveTo(1225, 360, 1206, 529);
+  draw.bezierCurveTo(1196, 600, 1186, 638, 1090, 647);
+  draw.bezierCurveTo(890, 668, 390, 668, 190, 647);
+  draw.bezierCurveTo(94, 638, 84, 600, 74, 529);
+  draw.quadraticCurveTo(55, 360, 74, 191);
+  draw.bezierCurveTo(84, 120, 94, 82, 190, 73);
+  draw.closePath();
+  draw.clip();
+
+  // A broad reflection and a narrower highlight from the same light source.
+  draw.translate(320, 104);
+  draw.rotate(-.15);
+  draw.scale(510, 228);
+  const wash = draw.createRadialGradient(0, 0, 0, 0, 0, 1);
+  wash.addColorStop(0, 'rgba(177, 205, 214, .15)');
+  wash.addColorStop(.5, 'rgba(177, 205, 214, .07)');
+  wash.addColorStop(1, 'rgba(177, 205, 214, 0)');
+  draw.fillStyle = wash;
+  draw.fillRect(-1, -1, 2, 2);
+
+  draw.scale(.78, .23);
+  const highlight = draw.createRadialGradient(0, 0, 0, 0, 0, 1);
+  highlight.addColorStop(0, 'rgba(215, 232, 236, .07)');
+  highlight.addColorStop(1, 'rgba(215, 232, 236, 0)');
+  draw.fillStyle = highlight;
+  draw.fillRect(-1, -1, 2, 2);
+  return reflection;
+}
+
 export async function loadTerminalAssets() {
   if (!assetPromise) {
     assetPromise = prepareAssets().catch(error => {
@@ -92,7 +130,7 @@ async function prepareAssets() {
   }
   const raster = surface(TERMINAL_WIDTH, TERMINAL_HEIGHT);
   raster.getContext('2d').putImageData(pixels, 0, 0);
-  return { backdrop, raster };
+  return { backdrop, raster, reflection: makeGlassReflection() };
 }
 
 function cellsOf(text) {
@@ -312,9 +350,7 @@ export function createRenderer(canvas, assets) {
     return rowImages.get(index);
   }
 
-  function paint(animation, index) {
-    context.drawImage(assets.backdrop, 0, 0);
-    if (!animation) return;
+  function paintFrame(animation, index) {
     const frame = animation.frames[index];
     if (frame.syncY !== undefined) {
       const top = glassY(frame.syncY);
@@ -389,6 +425,12 @@ export function createRenderer(canvas, assets) {
       context.fillRect(left, top, glassX(x + 12) - left, glassY(y, inset) - top);
       context.restore();
     }
+  }
+
+  function paint(animation, index) {
+    context.drawImage(assets.backdrop, 0, 0);
+    if (animation) paintFrame(animation, index);
+    context.drawImage(assets.reflection, 0, 0);
   }
 
   return { paint };
